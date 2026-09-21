@@ -5,6 +5,7 @@ import { getAvatarColor } from "../../utils/avatarColor";
 export const AllTable = () => {
   const user = useAppSelector((state) => state.login?.user);
   const tasks = useAppSelector((state) => state.task?.task) || [];
+  const columnsByBoard = useAppSelector((state) => state.column?.columns) || {};
 
   // 1. Define roles
   const roles = [
@@ -15,6 +16,19 @@ export const AllTable = () => {
   ];
 
   const msToHours = (ms: number = 0) => (ms / (1000 * 60 * 60)).toFixed(1);
+
+  // Resolve column name whether task.column is an object or just an ID
+  const getColumnName = (task: any): string => {
+    if (task.column?.name) return task.column.name;
+    const boardId = task.board?._id ? String(task.board._id) : String(task.board);
+    const cols = columnsByBoard[boardId] || [];
+    return cols.find((c: any) => String(c?._id) === String(task.column))?.name || "";
+  };
+
+  const isCompleted = (task: any) => {
+    const name = getColumnName(task).trim().toLowerCase();
+    return task.progress === 100 || name === "completed" || name === "done";
+  }
 
   const renderUserTable = (roleTitle: string, roleUsers: any[]) => (
     <div className="mb-10" key={roleTitle}>
@@ -111,41 +125,30 @@ export const AllTable = () => {
 
     tasks.forEach((task: any) => {
       task.assignedTo?.forEach((member: any) => {
-        if (member?.role === roleName) {
-          if (!userMap[member._id]) {
-            userMap[member._id] = {
-              _id: member._id,
-              name: member.name,
-              stats: { total: 0, completed: 0, remaining: 0, totalLogged: 0 },
-            };
-          }
+        if (member?.role !== roleName) return;
 
-          userMap[member._id].stats.total += 1;
-
-          // Logic for completion: Check progress or Column name
-          // Assuming column name 'Done' or progress === 100
-          if (
-            task.progress === 100 ||
-            task.column?.name?.toLowerCase() === "done"
-          ) {
-            userMap[member._id].stats.completed += 1;
-          } else {
-            userMap[member._id].stats.remaining += 1;
-          }
-
-          userMap[member._id].stats.totalLogged += Number(
-            msToHours(task.timeManagement?.totalLoggedTime || 0),
-          );
+        if (!userMap[member._id]) {
+          userMap[member._id] = {
+            _id: member._id,
+            name: member.name,
+            stats: { total: 0, completed: 0, remaining: 0, loggedMs: 0 },
+          };
         }
+        const s = userMap[member._id].stats;
+        s.total += 1;
+        if (isCompleted(task)) s.completed += 1;
+        else s.remaining += 1;
+        s.loggedMs += Number(task.timeManagement?.totalLoggedTime || 0);
       });
     });
 
     // Convert object back to array and fix decimals
-    return Object.values(userMap).map((u: any) => ({
-      ...u,
-      stats: { ...u.stats, totalLogged: u.stats.totalLogged.toFixed(1) },
-    }));
-  };
+  // Convert object back to array and convert ms -> hours once
+return Object.values(userMap).map((u: any) => ({
+  ...u,
+  stats: { ...u.stats, totalLogged: msToHours(u.stats.loggedMs) },
+}));
+}
 
   if (!user)
     return (
@@ -159,8 +162,8 @@ export const AllTable = () => {
       {roles.map((role) => {
         const roleUsers = getRoleData(role);
         const isAuthorized =
-          user.role === "admin" ||
-          user.role === "super-admin" ||
+          user.role === "ceo" ||
+          user.role === "manager" ||
           user.role === role;
 
         if (isAuthorized && roleUsers.length > 0) {
